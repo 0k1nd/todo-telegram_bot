@@ -1,0 +1,45 @@
+# compose/local/Dockerfile.dev
+FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim AS base
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+WORKDIR /app
+
+# ===== Системные зависимости =====
+RUN apt-get update && apt-get install -y \
+    build-essential \
+    libpq-dev \
+    gcc \
+    curl \
+    ca-certificates \
+ && apt-get clean \
+ && rm -rf /var/lib/apt/lists/*
+
+# ===== uv уже есть, но оставляем для кэширования =====
+ADD https://astral.sh/uv/install.sh /uv-installer.sh
+RUN sh /uv-installer.sh && rm /uv-installer.sh
+ENV PATH="/root/.local/bin:${PATH}"
+
+# ===== Виртуальное окружение вне /app =====
+ENV UV_PROJECT_ENVIRONMENT=/opt/venv
+ENV PATH="/opt/venv/bin:${PATH}"
+
+# ===== зависимости =====
+COPY pyproject.toml uv.lock ./
+RUN uv sync --locked --all-extras --dev   # важно: ставим и dev-зависимости
+
+# ===== код проекта =====
+COPY . .
+
+# LF и права на скрипты
+RUN sed -i 's/\r$//' compose/local/entrypoint.sh \
+    && sed -i 's/\r$//' compose/local/start_web.sh \
+    && sed -i 's/\r$//' compose/local/celery/start_worker.sh \
+    && sed -i 's/\r$//' compose/local/celery/start_beat.sh \
+    && chmod +x compose/local/entrypoint.sh \
+               compose/local/start_web.sh \
+               compose/local/celery/start_worker.sh \
+               compose/local/celery/start_beat.sh
+
+ENTRYPOINT ["/app/compose/local/entrypoint.sh"]
